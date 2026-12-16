@@ -187,10 +187,20 @@ func (s *Server) handlePassword(w http.ResponseWriter, r *http.Request) {
 		s.storeError(w, err)
 		return
 	}
+	// Guessing the current password through a stolen session is limited
+	// exactly like signing in.
+	ip, _ := s.clientInfo(r)
+	if ok, retry := s.limiter.Allow(ip, u.Name); !ok {
+		w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(retry.Seconds()))))
+		httpError(w, http.StatusTooManyRequests, "too many attempts; try again later")
+		return
+	}
 	if !CheckPassword(hash, body.Current) {
+		log.Printf("wrong current password for %s from %s", u.Name, ip)
 		httpError(w, http.StatusUnauthorized, "current password is wrong")
 		return
 	}
+	s.limiter.Success(ip, u.Name)
 	if err := CheckPasswordRules(body.New); err != nil {
 		httpError(w, http.StatusBadRequest, err.Error())
 		return

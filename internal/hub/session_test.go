@@ -317,3 +317,18 @@ func TestStreamClosesWhenSessionRemoved(t *testing.T) {
 		t.Fatal("stream kept running after the user was removed")
 	}
 }
+
+// A stolen session must not allow fast guessing of the current password.
+func TestChangePasswordLimited(t *testing.T) {
+	h := newTestHub(t, nil)
+	for i := 0; i < userMaxFailures; i++ {
+		r := h.do("POST", "/api/v1/password", "", passwordBody("wrong-password-9", "brand-new-pass-1"), h.as(RoleMember))
+		if r.StatusCode != http.StatusUnauthorized {
+			t.Fatalf("attempt %d: %d", i+1, r.StatusCode)
+		}
+	}
+	r := h.do("POST", "/api/v1/password", "", passwordBody(memberPassword, "brand-new-pass-1"), h.as(RoleMember))
+	if r.StatusCode != http.StatusTooManyRequests || r.Header.Get("Retry-After") == "" {
+		t.Fatalf("after %d wrong guesses: %d", userMaxFailures, r.StatusCode)
+	}
+}
