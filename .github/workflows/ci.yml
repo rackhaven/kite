@@ -1,0 +1,82 @@
+name: ci
+
+# Runs on every pull request (including from forks, which get no secrets
+# here) and on every push to main.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  go:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Formatting
+        run: |
+          unformatted=$(gofmt -l $(git ls-files '*.go'))
+          if [ -n "$unformatted" ]; then
+            echo "These files need gofmt:"
+            echo "$unformatted"
+            exit 1
+          fi
+
+      - name: Vet
+        run: |
+          go vet ./...
+          GOOS=windows go vet ./...
+
+      - name: Test
+        run: go test -race ./...
+
+      - name: Windows build
+        run: GOOS=windows go build ./...
+
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - run: npm ci --no-audit --no-fund
+
+      - name: Test
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+      - name: Size budget
+        run: npm run size
+
+      # The hub embeds internal/web/dist, so it must be exactly what the
+      # source in web/ builds to. Rebuild with `cd web && npm run build`
+      # and commit the result.
+      - name: Committed bundle matches the source
+        working-directory: .
+        run: |
+          if [ -n "$(git status --porcelain internal/web/dist)" ]; then
+            echo "internal/web/dist does not match web/. Run 'cd web && npm run build' and commit internal/web/dist."
+            git status --short internal/web/dist
+            exit 1
+          fi
