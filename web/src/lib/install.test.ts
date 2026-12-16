@@ -24,7 +24,12 @@ describe('install commands', () => {
     for (const h of ['http://localhost:8420', 'http://127.0.0.1:8420', 'http://[::1]:8420', 'http://0.0.0.0:8420', 'not a url', 'hub.local:8420', 'ftp://hub.local']) {
       expect(hubAddressWarning(h)).not.toBeNull()
     }
-    expect(hubAddressWarning(HUB)).toBeNull()
+    expect(hubAddressWarning('https://hub.example')).toBeNull()
+  })
+
+  it('hubAddressWarning asks for HTTPS, since agents require post-quantum TLS', () => {
+    expect(hubAddressWarning('http://hub.example:8420')).toBe('Agents require an HTTPS address with post-quantum encryption.')
+    expect(hubAddressWarning('http://localhost:8420')).toBe('This address only works on this computer; enter one other machines can reach.')
   })
 
   it('commandsUseEditedHub', () => {

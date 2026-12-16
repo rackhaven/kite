@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
+import ChangePassword from './components/ChangePassword.vue'
 import LoginView from './components/LoginView.vue'
 import MachineDetail from './components/MachineDetail.vue'
 import OverviewTable from './components/OverviewTable.vue'
@@ -35,6 +36,7 @@ function toggleTheme() {
 }
 
 const route = useRoute()
+const changingPassword = ref(false)
 let stopStream: (() => void) | null = null
 let retryTimer: ReturnType<typeof setTimeout> | undefined
 
@@ -64,6 +66,7 @@ async function logout() {
   stopStream?.()
   stopStream = null
   store.machines = {}
+  store.session = await api.session().catch(() => null)
   window.location.hash = '/login'
 }
 
@@ -78,6 +81,11 @@ const counts = computed(() => {
     <a href="#/" class="brand">Kite</a>
     <span v-if="route.name !== 'login'" class="conn" :class="{ live: store.connected }">
       {{ store.connected ? 'live' : 'reconnecting' }}
+    </span>
+    <span v-if="store.session?.user && route.name !== 'login'" class="who">
+      <span class="muted">{{ store.session.user.name }}</span>
+      <a href="#" @click.prevent="changingPassword = true">Change password</a>
+      <a href="#" @click.prevent="logout">Sign out</a>
     </span>
     <button class="theme" :title="`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`" @click="toggleTheme">
       {{ theme === 'dark' ? 'Light' : 'Dark' }}
@@ -94,8 +102,8 @@ const counts = computed(() => {
     <span>{{ counts.total }} machines · {{ counts.online }} online</span>
     <span v-if="store.lastUpdate"> · updated {{ formatAgo(nowSec - store.lastUpdate) }}</span>
     <span v-if="store.session?.version"> · hub {{ store.session.version }}</span>
-    <a v-if="store.session?.password_required" href="#" class="logout" @click.prevent="logout">Log out</a>
   </footer>
+  <ChangePassword v-if="changingPassword" @close="changingPassword = false" />
 </template>
 
 <style scoped>
@@ -103,8 +111,9 @@ const counts = computed(() => {
 .brand { font-weight: 700; font-size: 16px; text-decoration: none; letter-spacing: 0.02em; }
 .conn { font-size: 11px; color: var(--muted); border: 1px solid var(--line-strong); border-radius: 8px; padding: 1px 7px; }
 .conn.live { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 50%, transparent); }
+.who { margin-left: auto; display: flex; gap: 12px; font-size: 12px; }
+.who + .theme { margin-left: 0; }
 .theme { margin-left: auto; font-size: 12px; }
 .main { padding: 16px; max-width: 1400px; margin: 0 auto; }
 .foot { max-width: 1400px; margin: 0 auto; padding: 0 16px 24px; font-size: 12px; display: flex; gap: 4px; flex-wrap: wrap; }
-.logout { margin-left: auto; }
 </style>

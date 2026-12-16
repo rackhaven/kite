@@ -7,6 +7,7 @@ import { formatBytes, formatPct, formatRate, formatUnit, formatUptime, platformL
 import { livePointFromFrame, scopeLabel, serviceSummary } from '../lib/overview'
 import { go, machinePath, RANGES, type Range } from '../lib/router'
 import { chartSpecs, isIdle, LiveBuffer, type ChartSpec } from '../lib/series'
+import { isAdmin } from '../lib/session'
 import { onSample, removeMachine, store } from '../lib/store'
 
 const props = defineProps<{ name: string; range: Range }>()
@@ -251,7 +252,7 @@ async function remove() {
       </section>
     </div>
 
-    <footer class="foot">
+    <footer v-if="isAdmin(store.session)" class="foot">
       <button class="danger" @click="remove">Remove this machine</button>
     </footer>
   </div>

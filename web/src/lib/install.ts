@@ -38,6 +38,7 @@ export function hubAddressWarning(hub: string): string | null {
   if (LOCAL_HOSTS.has(host) || host.startsWith('127.')) {
     return 'This address only works on this computer; enter one other machines can reach.'
   }
+  if (u.protocol === 'http:') return 'Agents require an HTTPS address with post-quantum encryption.'
   return null
 }
 

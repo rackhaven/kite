@@ -52,8 +52,11 @@ export const api = {
   async deleteMachine(name: string): Promise<void> {
     await req(`api/v1/machines/${enc(name)}`, { method: 'DELETE' })
   },
-  async login(password: string): Promise<void> {
-    await req('api/v1/login', { method: 'POST', body: JSON.stringify({ password }), headers: { 'Content-Type': 'application/json' } }, false)
+  async login(username: string, password: string): Promise<void> {
+    await req('api/v1/login', { method: 'POST', body: JSON.stringify({ username, password }), headers: { 'Content-Type': 'application/json' } }, false)
+  },
+  async changePassword(current: string, next: string): Promise<void> {
+    await req('api/v1/password', { method: 'POST', body: JSON.stringify({ current, new: next }), headers: { 'Content-Type': 'application/json' } }, false)
   },
   async logout(): Promise<void> {
     await req('api/v1/logout', { method: 'POST' }, false)
