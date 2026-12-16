@@ -26,6 +26,9 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "remove-machine" {
 		os.Exit(removeMachine(os.Args[2:]))
 	}
+	if len(os.Args) > 1 && os.Args[1] == "user" {
+		os.Exit(runUser(os.Args[2:], os.Stdout, os.Stderr))
+	}
 	cfg, err := hub.LoadConfig(os.Args[1:], os.Getenv)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "kite-hub:", err)
