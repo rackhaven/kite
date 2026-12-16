@@ -48,12 +48,14 @@ The hub runs as a container. On the machine that will host it:
 mkdir kite && cd kite
 curl -fsSLO https://raw.githubusercontent.com/rackhaven/kite/main/deploy/docker-compose.yml
 curl -fsSL https://raw.githubusercontent.com/rackhaven/kite/main/deploy/.env.example -o .env
-# edit .env: set AGENT_TOKEN to a long random string (openssl rand -hex 32),
-# and WEB_PASSWORD if the dashboard should need a password
+# edit .env: set AGENT_TOKEN to a long random string (openssl rand -hex 32)
 docker compose up -d
+docker compose exec hub /kite-hub user add <your-name> -admin   # prints your password
 ```
 
-Open `http://<hub>:8420/`. To also monitor the hub's own machine, start it with `docker compose --profile agent up -d`.
+Open `http://<hub>:8420/` and sign in. To also monitor the hub's own machine, start it with `docker compose --profile agent up -d`.
+
+Agents on other machines require an `https://` hub address (see [Post-quantum transport](#post-quantum-transport)), so before adding them put the hub behind HTTPS, for example with [Caddy](#public-domain-with-caddy).
 
 ### 2. Add machines
 
@@ -67,11 +69,68 @@ Click **+ Add machine** on the dashboard, pick **Linux**, **Windows** or **Docke
 
 Running the same command again upgrades the agent. To remove it:
 
-- Linux: `curl -fsSL http://<hub>:8420/install.sh | sudo sh -s -- --uninstall`
-- Windows: `$env:KITE_UNINSTALL='1'; irm http://<hub>:8420/install.ps1 | iex` (Administrator PowerShell)
+- Linux: `curl -fsSL https://<hub>/install.sh | sudo sh -s -- --uninstall`
+- Windows: `$env:KITE_UNINSTALL='1'; irm https://<hub>/install.ps1 | iex` (Administrator PowerShell)
 - Docker: `docker rm -f kite-agent`
 
 On Linux, running as root lets the agent read CPU power (RAPL); `kite-agent -once` prints one sample as JSON to check what a machine reports.
+
+### 3. Accounts
+
+Everyone signs in with their own account. There are two roles:
+
+- **admin**: everything, including removing machines.
+- **member**: sees every machine and can add machines, but cannot remove them.
+
+Accounts are managed on the hub's machine (in `~/kite` or wherever the compose file is):
+
+```sh
+docker compose exec hub /kite-hub user add alice            # member; prints a password to hand over
+docker compose exec hub /kite-hub user add bob -admin       # admin
+docker compose exec hub /kite-hub user list
+docker compose exec hub /kite-hub user reset-password alice # prints a new password, signs alice out
+docker compose exec hub /kite-hub user remove alice         # signs alice out everywhere
+```
+
+People change their own password from the dashboard (**Change password**, top right); that signs out their other devices. Sign-ins last 30 days from the last visit. Removing someone does not change the agent token, so machines they added keep reporting; rotate `AGENT_TOKEN` and re-run **+ Add machine** on every machine if they should not be able to send data any more.
+
+### Public domain with Caddy
+
+To serve the dashboard on a domain with HTTPS, run [Caddy](https://caddyserver.com) in front of the hub and let only Caddy reach it. A Caddyfile site for it:
+
+```
+kite.example.com {
+	reverse_proxy kite-hub:8420
+}
+```
+
+Put the hub on Caddy's Docker network and publish port 8420 only on `127.0.0.1` (so the optional agent for the hub's own machine still reaches it, but other machines cannot), and tell the hub to trust Caddy's forwarded headers, so sign-in limits see each visitor's real address and cookies are marked HTTPS-only. In `docker-compose.yml`:
+
+```yaml
+services:
+  hub:
+    container_name: kite-hub
+    ports:
+      - "127.0.0.1:8420:8420"
+    networks: [caddy]
+networks:
+  caddy:
+    external: true
+    name: caddy_default   # the network your Caddy container is on
+```
+
+and in `.env`, the range of that network (`docker network inspect caddy_default`):
+
+```sh
+TRUSTED_PROXIES=172.18.0.0/16
+```
+
+If `TRUSTED_PROXIES` is wrong, the hub logs a warning, and sign-in limits treat every visitor as one address.
+
+### Upgrading from v0.2 or earlier
+
+- `WEB_PASSWORD` is gone. After upgrading, the dashboard is locked until you create the first admin with `user add <name> -admin`.
+- Agents now require an `https://` hub with post-quantum TLS. Agents pointing at `http://<hub>:8420` stop sending after they are upgraded: open the dashboard on its HTTPS address and re-run each machine's command from **+ Add machine**. Agents not yet upgraded keep working until then.
 
 ### Building from source
 
@@ -99,19 +158,20 @@ Every flag can also be set with the environment variable next to it. Flags win.
 |---|---|---|---|
 | `-listen` | `HUB_LISTEN` | `:8420` | Listen address |
 | `-token` | `AGENT_TOKEN` | (required) | Token agents must send |
-| `-password` | `WEB_PASSWORD` | none | Dashboard password; without it the dashboard is open |
+| `-trusted-proxies` | `TRUSTED_PROXIES` | none | Comma-separated addresses or CIDR ranges of reverse proxies whose `X-Forwarded-For` and `X-Forwarded-Proto` are believed |
 | `-db` | `DB_PATH` | `kite.db` | SQLite database file |
 | `-raw-retention` | `RAW_RETENTION` | `24h` | How long full-detail samples are kept |
 | `-rollup-retention` | `ROLLUP_RETENTION` | `168h` | How long 1-minute averages are kept |
 | `-tls-cert`, `-tls-key` | `TLS_CERT`, `TLS_KEY` | none | Serve HTTPS directly |
 
-`kite-hub remove-machine -db kite.db <name>` deletes a machine and its history (also possible from the dashboard).
+`kite-hub remove-machine -db kite.db <name>` deletes a machine and its history (also possible from the dashboard, for admins). `kite-hub user ...` manages accounts (see [Accounts](#3-accounts)).
 
 ### Agent
 
 | Flag | Environment | Default | |
 |---|---|---|---|
-| `-hub` | `HUB_URL` | (required) | Hub address, e.g. `http://hub:8420` |
+| `-hub` | `HUB_URL` | (required) | Hub address, e.g. `https://kite.example.com` |
+| `-tls` | `KITE_TLS` | `pq` | `pq` requires post-quantum TLS; `compat` also allows classical TLS and plain HTTP |
 | `-token` | `AGENT_TOKEN` | (required) | Must match the hub |
 | `-name` | `AGENT_NAME` | hostname | Machine name on the dashboard |
 | `-interval` | `INTERVAL` | `5s` | Time between samples |
@@ -123,8 +183,18 @@ Every flag can also be set with the environment variable next to it. Flags win.
 
 ## Security
 
-- Agents authenticate with the shared token; the dashboard and API can be protected with a password (session cookie).
-- Traffic is plain HTTP unless you pass `-tls-cert` and `-tls-key`. On anything but a trusted network, put the hub behind a VPN such as Tailscale or WireGuard, or behind a reverse proxy with HTTPS. The live stream sets `X-Accel-Buffering: no`, so it works behind nginx.
+- Agents authenticate with the shared token. People sign in with their own accounts; passwords are stored as bcrypt hashes and sessions as hashes of their tokens, so a copy of the database gives neither away.
+- Sign-in is limited: 10 failed attempts from one address block it for 15 minutes, and 5 failed attempts on one account allow only one attempt a minute until someone signs in. Over plain HTTP, sign-in is only allowed from private and Tailscale addresses.
+- Requests that change something must come from the dashboard's own address (`Origin` check), next to `SameSite` cookies.
+- The live stream sets `X-Accel-Buffering: no`, so it works behind nginx as well as Caddy.
+
+### Post-quantum transport
+
+Connections use the hybrid TLS 1.3 key exchange X25519 + ML-KEM-768, which protects recorded traffic against decryption by future quantum computers.
+
+- **Agents require it** (`KITE_TLS=pq`, the default): they only talk TLS 1.3 with that key exchange, refuse a hub or proxy that cannot do it (with a log message saying so), and refuse plain `http://` hubs except on the same machine. Behind an older proxy, set `KITE_TLS=compat` on the agent (the Linux installer takes `--tls compat`, the Windows one `$env:KITE_TLS='compat'`).
+- **Browsers prefer it**: current Chrome, Edge, Firefox and Safari use it with Caddy 2.10 or newer and with the hub's own `-tls-cert`; older browsers still connect.
+- Certificates are still classical (public certificate authorities do not issue post-quantum ones yet). That matters only against a quantum computer attacking a connection live, not traffic recorded today.
 
 ## API
 
@@ -134,10 +204,12 @@ Every flag can also be set with the environment variable next to it. Flags win.
 | `GET /api/v1/machines` | All machines with online state and latest sample |
 | `GET /api/v1/machines/{name}/keys` | Metric names recorded for a machine |
 | `GET /api/v1/machines/{name}/series?key=...&from=...&to=...[&res=raw\|1m\|10m]` | History; up to 64 `key` parameters, times in unix seconds |
-| `DELETE /api/v1/machines/{name}` | Remove a machine and its history |
+| `DELETE /api/v1/machines/{name}` | Remove a machine and its history (admins only) |
 | `GET /api/v1/stream` | Live samples and online status (Server-Sent Events) |
-| `POST /api/v1/login`, `POST /api/v1/logout`, `GET /api/v1/session` | Dashboard login, hub version |
-| `GET /api/v1/install-info` | Agent token and version for **+ Add machine** (behind the dashboard password) |
+| `POST /api/v1/login`, `POST /api/v1/logout` | Sign in (`{"username","password"}`) and out (session cookie) |
+| `GET /api/v1/session` | Whether accounts exist, who is signed in, hub version (no sign-in needed) |
+| `POST /api/v1/password` | Change your own password (`{"current","new"}`) |
+| `GET /api/v1/install-info` | Agent token and version for **+ Add machine** |
 | `GET /install.sh`, `GET /install.ps1`, `GET /download/kite-agent-<os>-<arch>`, `GET /docker/agent.tar` | Installers, agent binaries and the agent's Docker build context (no login; nothing secret) |
 
 Rates (`*_bps`) are bytes per second. Container CPU is percent of one core and can exceed 100.
