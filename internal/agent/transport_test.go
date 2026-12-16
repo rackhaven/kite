@@ -113,3 +113,32 @@ func TestConfigTLSMode(t *testing.T) {
 		t.Fatalf("plain http hub refused in compat: %v", err)
 	}
 }
+
+// A redirect to plain HTTP must not carry the sample there unencrypted.
+func TestSenderDoesNotFollowRedirectToHTTP(t *testing.T) {
+	var mu sync.Mutex
+	leaked := false
+	plain := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		leaked = true
+		mu.Unlock()
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	t.Cleanup(plain.Close)
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, plain.URL+r.URL.Path, http.StatusPermanentRedirect)
+	}))
+	srv.StartTLS()
+	t.Cleanup(srv.Close)
+	roots := x509.NewCertPool()
+	roots.AddCert(srv.Certificate())
+
+	if err := sendOne(srv, roots, TLSPostQuantum); err == nil {
+		t.Fatal("a redirected send reported success")
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if leaked {
+		t.Fatal("the sample was sent to the plain-HTTP redirect target")
+	}
+}

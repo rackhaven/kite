@@ -33,10 +33,16 @@ func NewSender(hubURL, token string, timeout time.Duration, mode TLSMode) *Sende
 
 func newSender(hubURL, token string, timeout time.Duration, mode TLSMode, roots *x509.CertPool) *Sender {
 	return &Sender{
-		client: &http.Client{Timeout: timeout, Transport: newTransport(mode, roots)},
-		url:    hubURL + "/api/v1/ingest",
-		token:  token,
-		mode:   mode,
+		client: &http.Client{
+			Timeout:   timeout,
+			Transport: newTransport(mode, roots),
+			// Never follow redirects: one to http:// would carry the sample
+			// unencrypted, past the checks made on the configured address.
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		},
+		url:   hubURL + "/api/v1/ingest",
+		token: token,
+		mode:  mode,
 	}
 }
 
@@ -63,6 +69,8 @@ func (s *Sender) Send(ctx context.Context, smp *protocol.Sample) error {
 		return nil
 	case http.StatusUnauthorized:
 		return ErrUnauthorized
+	case http.StatusMovedPermanently, http.StatusFound, http.StatusSeeOther, http.StatusTemporaryRedirect, http.StatusPermanentRedirect:
+		return fmt.Errorf("hub redirected to %q; agents do not follow redirects, so set the hub address to the final one", resp.Header.Get("Location"))
 	default:
 		return fmt.Errorf("hub returned %s", resp.Status)
 	}
