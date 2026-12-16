@@ -31,6 +31,9 @@ func main() {
 		fmt.Fprintln(os.Stderr, "kite-hub:", err)
 		os.Exit(2)
 	}
+	if cfg.LegacyPassword != "" {
+		log.Print("WEB_PASSWORD is no longer used; create accounts with: kite-hub user add <name> -admin")
+	}
 	st, err := hub.OpenStore(cfg.DBPath)
 	if err != nil {
 		log.Fatalf("kite-hub: open %s: %v", cfg.DBPath, err)

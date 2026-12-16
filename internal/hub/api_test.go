@@ -2,6 +2,7 @@ package hub
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/retransmit/kite/internal/protocol"
+	"golang.org/x/crypto/bcrypt"
 )
 
 type testHub struct {
@@ -22,7 +24,15 @@ type testHub struct {
 	srv *Server
 	ts  *httptest.Server
 	now time.Time
+	// cookies holds a signed-in session per role; do sends the admin's
+	// unless the caller passes cookies of its own.
+	cookies map[Role]*http.Cookie
 }
+
+const (
+	adminPassword  = "admin-password-1"
+	memberPassword = "member-password-1"
+)
 
 func newTestHub(t *testing.T, mod func(*Config)) *testHub {
 	t.Helper()
@@ -35,12 +45,57 @@ func newTestHub(t *testing.T, mod func(*Config)) *testHub {
 	h.srv = NewServer(st, cfg, func() time.Time { return h.now })
 	h.ts = httptest.NewServer(h.srv.Handler())
 	t.Cleanup(h.ts.Close)
+	h.cookies = map[Role]*http.Cookie{
+		RoleAdmin:  h.addUser("admin", RoleAdmin, adminPassword),
+		RoleMember: h.addUser("member", RoleMember, memberPassword),
+	}
 	return h
+}
+
+// addUser creates an account (cheap hash, for test speed) with a session,
+// and returns that session's cookie.
+func (h *testHub) addUser(name string, role Role, pw string) *http.Cookie {
+	h.t.Helper()
+	hash, err := bcrypt.GenerateFromPassword([]byte(pw), bcrypt.MinCost)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	u, err := h.st.CreateUser(context.Background(), name, role, hash, h.now)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	tok, th := newSessionToken()
+	if err := h.st.CreateSession(context.Background(), u.ID, th, h.now, h.now.Add(sessionTTL)); err != nil {
+		h.t.Fatal(err)
+	}
+	return &http.Cookie{Name: sessionCookie, Value: tok}
+}
+
+// as returns the session cookie of the given role.
+func (h *testHub) as(role Role) *http.Cookie { return h.cookies[role] }
+
+// anon sends a request with no session at all.
+func (h *testHub) anon(method, path string, body []byte, hdr ...string) *http.Response {
+	h.t.Helper()
+	return h.send(method, path, "", body, nil, hdr...)
 }
 
 func (h *testHub) do(method, path, token string, body []byte, cookies ...*http.Cookie) *http.Response {
 	h.t.Helper()
+	if len(cookies) == 0 && token == "" {
+		cookies = []*http.Cookie{h.as(RoleAdmin)}
+	}
+	return h.send(method, path, token, body, cookies)
+}
+
+// send makes a request; hdr is header name/value pairs.
+func (h *testHub) send(method, path, token string, body []byte, cookies []*http.Cookie, hdr ...string) *http.Response {
+	h.t.Helper()
 	req, _ := http.NewRequest(method, h.ts.URL+path, bytes.NewReader(body))
+	req.Header.Set("Origin", h.ts.URL)
+	for i := 0; i+1 < len(hdr); i += 2 {
+		req.Header.Set(hdr[i], hdr[i+1])
+	}
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}

@@ -4,7 +4,6 @@ package hub
 
 import (
 	"context"
-	"crypto/rand"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -309,20 +308,6 @@ func (s *Store) getMeta(ctx context.Context, k string) ([]byte, bool, error) {
 func (s *Store) setMeta(ctx context.Context, k string, v []byte) error {
 	_, err := s.db.ExecContext(ctx, `INSERT INTO meta(k, v) VALUES(?, ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v`, k, v)
 	return err
-}
-
-// Secret returns the hub's persistent 32-byte secret, creating it once.
-func (s *Store) Secret(ctx context.Context) ([]byte, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if v, ok, err := s.getMeta(ctx, "session_secret"); err != nil || ok {
-		return v, err
-	}
-	v := make([]byte, 32)
-	if _, err := rand.Read(v); err != nil {
-		return nil, err
-	}
-	return v, s.setMeta(ctx, "session_secret", v)
 }
 
 func (s *Store) machineInterval(ctx context.Context, name string) (float64, error) {

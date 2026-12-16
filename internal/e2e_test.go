@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/cookiejar"
 	"net/http/httptest"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -36,24 +38,44 @@ func TestEndToEnd(t *testing.T) {
 		time.Sleep(1100 * time.Millisecond)
 	}
 
+	// Sign in the way the dashboard does: an account made with the store,
+	// then the login route, keeping the cookie.
+	hash, err := hub.HashPassword("e2e-password-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.CreateUser(context.Background(), "e2e", hub.RoleAdmin, hash, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	jar, _ := cookiejar.New(nil)
+	client := &http.Client{Jar: jar}
+	login, err := client.Post(srv.URL+"/api/v1/login", "application/json", strings.NewReader(`{"username":"e2e","password":"e2e-password-1"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	login.Body.Close()
+	if login.StatusCode != http.StatusNoContent {
+		t.Fatalf("login: %d", login.StatusCode)
+	}
+
 	var ms []struct {
 		Name   string `json:"name"`
 		Online bool   `json:"online"`
 	}
-	getJSON(t, srv.URL+"/api/v1/machines", &ms)
+	getJSON(t, client, srv.URL+"/api/v1/machines", &ms)
 	if len(ms) != 1 || ms[0].Name != "e2e-box" || !ms[0].Online {
 		t.Fatalf("machines %+v", ms)
 	}
 	var keys []string
-	getJSON(t, srv.URL+"/api/v1/machines/e2e-box/keys", &keys)
+	getJSON(t, client, srv.URL+"/api/v1/machines/e2e-box/keys", &keys)
 	if !slices.Contains(keys, "cpu.total") || !slices.Contains(keys, "mem.used") {
 		t.Fatalf("keys %v", keys)
 	}
 }
 
-func getJSON(t *testing.T, url string, v any) {
+func getJSON(t *testing.T, client *http.Client, url string, v any) {
 	t.Helper()
-	r, err := http.Get(url)
+	r, err := client.Get(url)
 	if err != nil {
 		t.Fatal(err)
 	}

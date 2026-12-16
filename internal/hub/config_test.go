@@ -13,7 +13,7 @@ func TestHubConfigDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	if c.Listen != ":8420" || c.DBPath != "kite.db" || c.RawRetention != 24*time.Hour ||
-		c.RollupRetention != 168*time.Hour || c.AgentToken != "tok" || c.WebPassword != "" {
+		c.RollupRetention != 168*time.Hour || c.AgentToken != "tok" || c.LegacyPassword != "" {
 		t.Fatalf("got %+v", c)
 	}
 }
@@ -24,7 +24,7 @@ func TestHubConfigOverrides(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Listen != ":9000" || c.DBPath != "/data/k.db" || c.WebPassword != "pw" ||
+	if c.Listen != ":9000" || c.DBPath != "/data/k.db" || c.LegacyPassword != "pw" ||
 		c.RawRetention != 12*time.Hour || c.RollupRetention != 336*time.Hour {
 		t.Fatalf("got %+v", c)
 	}

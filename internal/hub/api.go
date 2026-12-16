@@ -35,11 +35,11 @@ func NewHTTPServer(addr string, h http.Handler) *http.Server {
 
 // Server serves the hub HTTP API.
 type Server struct {
-	st     *Store
-	cfg    Config
-	now    func() time.Time
-	broker *Broker
-	key    []byte
+	st      *Store
+	cfg     Config
+	now     func() time.Time
+	broker  *Broker
+	limiter *loginLimiter
 
 	proxyWarn sync.Once
 }
@@ -47,11 +47,7 @@ type Server struct {
 // NewServer builds a server. now is the clock used for receive times and
 // online checks.
 func NewServer(st *Store, cfg Config, now func() time.Time) *Server {
-	srv := &Server{st: st, cfg: cfg, now: now, broker: NewBroker()}
-	if cfg.WebPassword != "" {
-		srv.key = sessionKey(st, cfg.WebPassword)
-	}
-	return srv
+	return &Server{st: st, cfg: cfg, now: now, broker: NewBroker(), limiter: newLoginLimiter(now)}
 }
 
 // Handler returns the HTTP routes.
@@ -60,13 +56,13 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/ingest", s.handleIngest)
 	mux.HandleFunc("POST /api/v1/login", s.handleLogin)
 	mux.HandleFunc("POST /api/v1/logout", s.handleLogout)
-	mux.HandleFunc("GET /api/v1/machines", s.requireSession(s.handleMachines))
-	mux.HandleFunc("GET /api/v1/machines/{name}/keys", s.requireSession(s.handleKeys))
-	mux.HandleFunc("GET /api/v1/machines/{name}/series", s.requireSession(s.handleSeries))
-	mux.HandleFunc("DELETE /api/v1/machines/{name}", s.requireSession(s.handleDelete))
-	mux.HandleFunc("GET /api/v1/stream", s.requireSession(s.handleStream))
+	mux.HandleFunc("GET /api/v1/machines", s.requireUser(s.handleMachines))
+	mux.HandleFunc("GET /api/v1/machines/{name}/keys", s.requireUser(s.handleKeys))
+	mux.HandleFunc("GET /api/v1/machines/{name}/series", s.requireUser(s.handleSeries))
+	mux.HandleFunc("DELETE /api/v1/machines/{name}", s.requireUser(s.handleDelete))
+	mux.HandleFunc("GET /api/v1/stream", s.requireUser(s.handleStream))
 	mux.HandleFunc("GET /api/v1/session", s.handleSession)
-	mux.HandleFunc("GET /api/v1/install-info", s.requireSession(s.handleInstallInfo))
+	mux.HandleFunc("GET /api/v1/install-info", s.requireUser(s.handleInstallInfo))
 	dl := agentdl.Handler()
 	mux.Handle("GET /download/", dl)
 	mux.Handle("GET /install.sh", dl)

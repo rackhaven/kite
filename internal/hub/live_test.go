@@ -41,6 +41,7 @@ func TestStreamReceivesSample(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	req, _ := http.NewRequestWithContext(ctx, "GET", h.ts.URL+"/api/v1/stream", nil)
+	req.AddCookie(h.as(RoleAdmin))
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)

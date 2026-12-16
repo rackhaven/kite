@@ -12,9 +12,8 @@ import (
 
 // Config holds hub settings from flags and environment variables.
 type Config struct {
-	Listen      string
-	AgentToken  string
-	WebPassword string
+	Listen     string
+	AgentToken string
 	// LegacyPassword is WEB_PASSWORD / -password, read only to warn that it
 	// is no longer used.
 	LegacyPassword string
@@ -42,7 +41,7 @@ func LoadConfig(args []string, getenv func(string) string) (Config, error) {
 	fs.SetOutput(io.Discard)
 	fs.StringVar(&c.Listen, "listen", or("HUB_LISTEN", ":8420"), "listen address")
 	fs.StringVar(&c.AgentToken, "token", getenv("AGENT_TOKEN"), "token agents must send")
-	fs.StringVar(&c.WebPassword, "password", getenv("WEB_PASSWORD"), "optional web UI password")
+	fs.StringVar(&c.LegacyPassword, "password", getenv("WEB_PASSWORD"), "no longer used; accounts replace it")
 	fs.StringVar(&c.DBPath, "db", or("DB_PATH", "kite.db"), "SQLite database path")
 	fs.StringVar(&raw, "raw-retention", raw, "how long to keep full-detail samples")
 	fs.StringVar(&rollup, "rollup-retention", rollup, "how long to keep 1-minute averages")
@@ -53,7 +52,6 @@ func LoadConfig(args []string, getenv func(string) string) (Config, error) {
 	if err := fs.Parse(args); err != nil {
 		return c, err
 	}
-	c.LegacyPassword = c.WebPassword
 	var err error
 	if c.TrustedProxies, err = parseProxies(proxies); err != nil {
 		return c, err
