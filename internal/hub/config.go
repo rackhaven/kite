@@ -5,14 +5,22 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net/netip"
+	"strings"
 	"time"
 )
 
 // Config holds hub settings from flags and environment variables.
 type Config struct {
-	Listen          string
-	AgentToken      string
-	WebPassword     string
+	Listen      string
+	AgentToken  string
+	WebPassword string
+	// LegacyPassword is WEB_PASSWORD / -password, read only to warn that it
+	// is no longer used.
+	LegacyPassword string
+	// TrustedProxies are the peers whose X-Forwarded-For and
+	// X-Forwarded-Proto headers are believed.
+	TrustedProxies  []netip.Prefix
 	DBPath          string
 	TLSCert         string
 	TLSKey          string
@@ -40,10 +48,16 @@ func LoadConfig(args []string, getenv func(string) string) (Config, error) {
 	fs.StringVar(&rollup, "rollup-retention", rollup, "how long to keep 1-minute averages")
 	fs.StringVar(&c.TLSCert, "tls-cert", getenv("TLS_CERT"), "TLS certificate file")
 	fs.StringVar(&c.TLSKey, "tls-key", getenv("TLS_KEY"), "TLS key file")
+	proxies := getenv("TRUSTED_PROXIES")
+	fs.StringVar(&proxies, "trusted-proxies", proxies, "comma-separated proxy addresses or CIDR ranges whose X-Forwarded-* headers are trusted")
 	if err := fs.Parse(args); err != nil {
 		return c, err
 	}
+	c.LegacyPassword = c.WebPassword
 	var err error
+	if c.TrustedProxies, err = parseProxies(proxies); err != nil {
+		return c, err
+	}
 	if c.RawRetention, err = time.ParseDuration(raw); err != nil {
 		return c, fmt.Errorf("bad raw retention: %w", err)
 	}
@@ -57,4 +71,26 @@ func LoadConfig(args []string, getenv func(string) string) (Config, error) {
 		return c, errors.New("set both -tls-cert and -tls-key, or neither")
 	}
 	return c, nil
+}
+
+// parseProxies reads a comma-separated list of addresses and CIDR ranges.
+// A bare address means just that address.
+func parseProxies(list string) ([]netip.Prefix, error) {
+	var out []netip.Prefix
+	for _, f := range strings.Split(list, ",") {
+		f = strings.TrimSpace(f)
+		if f == "" {
+			continue
+		}
+		if p, err := netip.ParsePrefix(f); err == nil {
+			out = append(out, p.Masked())
+			continue
+		}
+		a, err := netip.ParseAddr(f)
+		if err != nil {
+			return nil, fmt.Errorf("bad trusted proxy %q: want an address or CIDR range", f)
+		}
+		out = append(out, netip.PrefixFrom(a.Unmap(), a.Unmap().BitLen()))
+	}
+	return out, nil
 }

@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/retransmit/kite/internal/agentdl"
@@ -39,6 +40,8 @@ type Server struct {
 	now    func() time.Time
 	broker *Broker
 	key    []byte
+
+	proxyWarn sync.Once
 }
 
 // NewServer builds a server. now is the clock used for receive times and
