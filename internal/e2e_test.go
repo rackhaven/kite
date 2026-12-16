@@ -30,7 +30,7 @@ func TestEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	cols := agent.Detect(cfg)
-	send := agent.NewSender(cfg.HubURL, cfg.Token, 5*time.Second)
+	send := agent.NewSender(cfg.HubURL, cfg.Token, 5*time.Second, cfg.TLS)
 	for i := 0; i < 2; i++ {
 		if err := send.Send(context.Background(), agent.CollectOnce(context.Background(), cfg, cols, time.Now())); err != nil {
 			t.Fatal(err)

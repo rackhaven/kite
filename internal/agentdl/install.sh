@@ -28,6 +28,7 @@ usage() {
 hub=
 token=
 name=
+tls=
 uninstall=
 while [ $# -gt 0 ]; do
 	case $1 in
@@ -44,6 +45,11 @@ while [ $# -gt 0 ]; do
 	--name)
 		[ $# -ge 2 ] || die "--name needs a value"
 		name=$2
+		shift 2
+		;;
+	--tls)
+		[ $# -ge 2 ] || die "--tls needs a value"
+		tls=$2
 		shift 2
 		;;
 	--uninstall)
@@ -95,6 +101,19 @@ aarch64 | arm64) arch=arm64 ;;
 *) die "unsupported CPU: $machine" ;;
 esac
 
+case $tls in
+"" | pq | compat) ;;
+*) die "--tls must be pq or compat" ;;
+esac
+# Agents require post-quantum TLS unless --tls compat, so a plain http://
+# hub would only crash-loop the service; refuse it here instead.
+if [ "$tls" != compat ]; then
+	case $hub in
+	http://127.* | http://localhost* | http://\[::1\]*) ;;
+	http://*) die "agents require an https:// hub address with post-quantum TLS (or pass --tls compat)" ;;
+	esac
+fi
+
 url="$hub/download/kite-agent-linux-$arch"
 tmp=$(mktemp)
 trap 'rm -f "$tmp"' EXIT
@@ -119,6 +138,9 @@ mv -f "$BIN.new" "$BIN"
 		echo "AGENT_TOKEN=$token"
 		if [ -n "$name" ]; then
 			echo "AGENT_NAME=$name"
+		fi
+		if [ -n "$tls" ]; then
+			echo "KITE_TLS=$tls"
 		fi
 	} >"$ENV_DIR/agent.env"
 )

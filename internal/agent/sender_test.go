@@ -35,13 +35,13 @@ func TestSenderStatus(t *testing.T) {
 		w.WriteHeader(204)
 	}))
 	defer srv.Close()
-	if err := NewSender(srv.URL, "tok", time.Second).Send(context.Background(), &protocol.Sample{Machine: "pc"}); err != nil {
+	if err := NewSender(srv.URL, "tok", time.Second, TLSPostQuantum).Send(context.Background(), &protocol.Sample{Machine: "pc"}); err != nil {
 		t.Fatal(err)
 	}
 	if gotAuth != "Bearer tok" || gotName != "pc" {
 		t.Fatalf("auth %q name %q", gotAuth, gotName)
 	}
-	err := NewSender(srv.URL, "bad", time.Second).Send(context.Background(), &protocol.Sample{Machine: "pc"})
+	err := NewSender(srv.URL, "bad", time.Second, TLSPostQuantum).Send(context.Background(), &protocol.Sample{Machine: "pc"})
 	if !errors.Is(err, ErrUnauthorized) {
 		t.Fatalf("got %v", err)
 	}
@@ -50,7 +50,7 @@ func TestSenderStatus(t *testing.T) {
 func TestSenderOtherStatus(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(500) }))
 	defer srv.Close()
-	err := NewSender(srv.URL, "tok", time.Second).Send(context.Background(), &protocol.Sample{})
+	err := NewSender(srv.URL, "tok", time.Second, TLSPostQuantum).Send(context.Background(), &protocol.Sample{})
 	if err == nil || !strings.Contains(err.Error(), "500") {
 		t.Fatalf("got %v", err)
 	}
@@ -67,7 +67,7 @@ func TestSenderTimeout(t *testing.T) {
 	defer srv.Close()
 	defer close(release)
 	start := time.Now()
-	err := NewSender(srv.URL, "tok", 200*time.Millisecond).Send(context.Background(), &protocol.Sample{})
+	err := NewSender(srv.URL, "tok", 200*time.Millisecond, TLSPostQuantum).Send(context.Background(), &protocol.Sample{})
 	if err == nil || time.Since(start) > time.Second {
 		t.Fatalf("err %v after %v", err, time.Since(start))
 	}
