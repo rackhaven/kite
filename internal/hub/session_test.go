@@ -220,3 +220,100 @@ func TestNoAccountsLocked(t *testing.T) {
 		t.Fatalf("machines on a hub with no accounts: %d", r.StatusCode)
 	}
 }
+
+func TestMemberCannotDelete(t *testing.T) {
+	h := newTestHub(t, nil)
+	ingest(t, h.st, sample("pc", "linux", 10), t0)
+	if r := h.do("DELETE", "/api/v1/machines/pc", "", nil, h.as(RoleMember)); r.StatusCode != http.StatusForbidden {
+		t.Fatalf("member delete: %d", r.StatusCode)
+	}
+	if r := h.do("DELETE", "/api/v1/machines/pc", "", nil, h.as(RoleAdmin)); r.StatusCode != http.StatusNoContent {
+		t.Fatalf("admin delete: %d", r.StatusCode)
+	}
+}
+
+func passwordBody(cur, next string) []byte {
+	b, _ := json.Marshal(map[string]string{"current": cur, "new": next})
+	return b
+}
+
+func TestChangePassword(t *testing.T) {
+	h := newTestHub(t, nil)
+	other := h.as(RoleMember)
+	mine := cookieFrom(t, h.anon("POST", "/api/v1/login", loginBody("member", memberPassword)))
+
+	if r := h.do("POST", "/api/v1/password", "", passwordBody("wrong-password-9", "brand-new-pass-1"), mine); r.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("wrong current password: %d", r.StatusCode)
+	}
+	r := h.do("POST", "/api/v1/password", "", passwordBody(memberPassword, "short-pass1"), mine)
+	if r.StatusCode != http.StatusBadRequest || body(t, r) == "" {
+		t.Fatalf("11-character new password: %d", r.StatusCode)
+	}
+	if r := h.do("POST", "/api/v1/password", "", passwordBody(memberPassword, "brand-new-pass-1"), mine); r.StatusCode != http.StatusNoContent {
+		t.Fatalf("change: %d %s", r.StatusCode, body(t, r))
+	}
+	if r := h.anon("POST", "/api/v1/login", loginBody("member", memberPassword)); r.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("old password still signs in: %d", r.StatusCode)
+	}
+	if r := h.anon("POST", "/api/v1/login", loginBody("member", "brand-new-pass-1")); r.StatusCode != http.StatusNoContent {
+		t.Fatalf("new password: %d", r.StatusCode)
+	}
+	if r := h.do("GET", "/api/v1/machines", "", nil, other); r.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("other session survived the change: %d", r.StatusCode)
+	}
+	if r := h.do("GET", "/api/v1/machines", "", nil, mine); r.StatusCode != 200 {
+		t.Fatalf("current session ended by the change: %d", r.StatusCode)
+	}
+}
+
+func TestCrossOriginPostRefused(t *testing.T) {
+	h := newTestHub(t, nil)
+	ingest(t, h.st, sample("pc", "linux", 10), t0)
+	r := h.send("DELETE", "/api/v1/machines/pc", "", nil, []*http.Cookie{h.as(RoleAdmin)}, "Origin", "https://evil.example")
+	if r.StatusCode != http.StatusForbidden {
+		t.Fatalf("cross-origin delete: %d", r.StatusCode)
+	}
+	r = h.send("POST", "/api/v1/login", "", loginBody("admin", adminPassword), nil, "Origin", "https://evil.example")
+	if r.StatusCode != http.StatusForbidden {
+		t.Fatalf("cross-origin login: %d", r.StatusCode)
+	}
+}
+
+func TestMissingOriginOnlyForLogin(t *testing.T) {
+	h := newTestHub(t, nil)
+	if r := h.anon("POST", "/api/v1/login", loginBody("admin", adminPassword), "Origin", ""); r.StatusCode != http.StatusNoContent {
+		t.Fatalf("login without Origin: %d", r.StatusCode)
+	}
+	if r := h.send("POST", "/api/v1/logout", "", nil, []*http.Cookie{h.as(RoleAdmin)}, "Origin", ""); r.StatusCode != http.StatusForbidden {
+		t.Fatalf("logout without Origin: %d", r.StatusCode)
+	}
+	if r := h.send("POST", "/api/v1/ingest", "tok", []byte(`{}`), nil, "Origin", ""); r.StatusCode == http.StatusForbidden {
+		t.Fatal("agent ingest refused for having no Origin")
+	}
+}
+
+// Review focus 1: removing a friend closes their open live view.
+func TestStreamClosesWhenSessionRemoved(t *testing.T) {
+	old := streamSessionCheck
+	streamSessionCheck = 50 * time.Millisecond
+	t.Cleanup(func() { streamSessionCheck = old })
+
+	h := newTestHub(t, nil)
+	r := h.do("GET", "/api/v1/stream", "", nil, h.as(RoleMember))
+	if r.StatusCode != 200 {
+		t.Fatalf("stream: %d", r.StatusCode)
+	}
+	if err := h.st.DeleteUser(context.Background(), "member"); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() {
+		io.Copy(io.Discard, r.Body)
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("stream kept running after the user was removed")
+	}
+}

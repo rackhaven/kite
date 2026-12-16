@@ -56,10 +56,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/ingest", s.handleIngest)
 	mux.HandleFunc("POST /api/v1/login", s.handleLogin)
 	mux.HandleFunc("POST /api/v1/logout", s.handleLogout)
+	mux.HandleFunc("POST /api/v1/password", s.requireUser(s.handlePassword))
 	mux.HandleFunc("GET /api/v1/machines", s.requireUser(s.handleMachines))
 	mux.HandleFunc("GET /api/v1/machines/{name}/keys", s.requireUser(s.handleKeys))
 	mux.HandleFunc("GET /api/v1/machines/{name}/series", s.requireUser(s.handleSeries))
-	mux.HandleFunc("DELETE /api/v1/machines/{name}", s.requireUser(s.handleDelete))
+	mux.HandleFunc("DELETE /api/v1/machines/{name}", s.requireAdmin(s.handleDelete))
 	mux.HandleFunc("GET /api/v1/stream", s.requireUser(s.handleStream))
 	mux.HandleFunc("GET /api/v1/session", s.handleSession)
 	mux.HandleFunc("GET /api/v1/install-info", s.requireUser(s.handleInstallInfo))
@@ -69,7 +70,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /install.ps1", dl)
 	mux.Handle("GET /docker/agent.tar", dl)
 	mux.Handle("GET /", web.Handler())
-	return mux
+	return s.sameOrigin(mux)
 }
 
 // RunMaintenance rolls up every minute, prunes every 10 minutes and

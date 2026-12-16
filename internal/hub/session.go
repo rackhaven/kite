@@ -7,7 +7,9 @@ import (
 	"log"
 	"math"
 	"net/http"
+	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/retransmit/kite/internal/version"
@@ -157,4 +159,80 @@ func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
 		out["user"] = map[string]string{"name": u.Name, "role": string(u.Role)}
 	}
 	writeJSON(w, out)
+}
+
+// requireAdmin lets only admins through. It goes inside requireUser.
+func (s *Server) requireAdmin(h http.HandlerFunc) http.HandlerFunc {
+	return s.requireUser(func(w http.ResponseWriter, r *http.Request) {
+		if u, _ := userFrom(r.Context()); u.Role != RoleAdmin {
+			httpError(w, http.StatusForbidden, "only an admin can do that")
+			return
+		}
+		h(w, r)
+	})
+}
+
+// handlePassword changes the signed-in person's own password. Their other
+// sessions end; the one making the change stays signed in.
+func (s *Server) handlePassword(w http.ResponseWriter, r *http.Request) {
+	http.NewResponseController(w).SetReadDeadline(time.Now().Add(bodyReadTimeout))
+	var body struct {
+		Current string `json:"current"`
+		New     string `json:"new"`
+	}
+	json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body)
+	ctx := r.Context()
+	u, th := userFrom(ctx)
+	_, hash, err := s.st.UserByName(ctx, u.Name)
+	if err != nil {
+		s.storeError(w, err)
+		return
+	}
+	if !CheckPassword(hash, body.Current) {
+		httpError(w, http.StatusUnauthorized, "current password is wrong")
+		return
+	}
+	if err := CheckPasswordRules(body.New); err != nil {
+		httpError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	nh, err := HashPassword(body.New)
+	if err != nil {
+		httpError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := s.st.SetPassword(ctx, u.ID, nh); err != nil {
+		s.storeError(w, err)
+		return
+	}
+	if err := s.st.DeleteUserSessions(ctx, u.ID, th); err != nil {
+		s.storeError(w, err)
+		return
+	}
+	log.Printf("%s changed their password", u.Name)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// sameOrigin refuses state-changing requests made from another site, as a
+// second guard next to the SameSite cookie. Agents (ingest) send no Origin
+// and are exempt; sign-in may come without one (scripts, older browsers);
+// every other POST or DELETE must name this hub as its Origin.
+func (s *Server) sameOrigin(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if (r.Method == http.MethodPost || r.Method == http.MethodDelete) && r.URL.Path != "/api/v1/ingest" {
+			origin := r.Header.Get("Origin")
+			switch {
+			case origin == "" && r.URL.Path == "/api/v1/login":
+			case origin == "" || !originMatches(origin, r.Host):
+				httpError(w, http.StatusForbidden, "request from another site refused")
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func originMatches(origin, host string) bool {
+	u, err := url.Parse(origin)
+	return err == nil && u.Host != "" && strings.EqualFold(u.Host, host)
 }
