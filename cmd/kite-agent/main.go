@@ -70,6 +70,11 @@ func main() {
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	log.Printf("kite-agent %q sending to %s every %s (%d collectors)", cfg.Name, cfg.HubURL, cfg.Interval, len(cols))
-	sender := agent.NewSender(cfg.HubURL, cfg.Token, 5*time.Second)
+	if cfg.TLS == agent.TLSCompat {
+		log.Print("warning: KITE_TLS=compat allows classical TLS and plain HTTP")
+	} else {
+		log.Print("post-quantum TLS required (KITE_TLS=pq)")
+	}
+	sender := agent.NewSender(cfg.HubURL, cfg.Token, 5*time.Second, cfg.TLS)
 	agent.Run(ctx, cfg, cols, sender.Send, log.Printf)
 }

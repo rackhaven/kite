@@ -106,10 +106,17 @@ func (s *Server) handleStream(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	ping := time.NewTicker(15 * time.Second)
 	defer ping.Stop()
+	check := time.NewTicker(streamSessionCheck)
+	defer check.Stop()
 	for {
 		select {
 		case <-r.Context().Done():
 			return
+		case <-check.C:
+			// Signed out, removed, or a password change elsewhere: stop.
+			if _, _, _, _, err := s.session(r); err != nil {
+				return
+			}
 		case msg := <-ch:
 			if _, err := w.Write(msg); err != nil {
 				return
@@ -123,3 +130,7 @@ func (s *Server) handleStream(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 }
+
+// streamSessionCheck is how often an open live stream re-checks its
+// session, so removing an account or signing out ends it.
+var streamSessionCheck = 5 * time.Second

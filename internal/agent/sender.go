@@ -3,6 +3,7 @@ package agent
 import (
 	"bytes"
 	"context"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -22,10 +23,27 @@ type Sender struct {
 	client *http.Client
 	url    string
 	token  string
+	mode   TLSMode
 }
 
-func NewSender(hubURL, token string, timeout time.Duration) *Sender {
-	return &Sender{client: &http.Client{Timeout: timeout}, url: hubURL + "/api/v1/ingest", token: token}
+// NewSender sends to hubURL with the given TLS mode (see TLSMode).
+func NewSender(hubURL, token string, timeout time.Duration, mode TLSMode) *Sender {
+	return newSender(hubURL, token, timeout, mode, nil)
+}
+
+func newSender(hubURL, token string, timeout time.Duration, mode TLSMode, roots *x509.CertPool) *Sender {
+	return &Sender{
+		client: &http.Client{
+			Timeout:   timeout,
+			Transport: newTransport(mode, roots),
+			// Never follow redirects: one to http:// would carry the sample
+			// unencrypted, past the checks made on the configured address.
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		},
+		url:   hubURL + "/api/v1/ingest",
+		token: token,
+		mode:  mode,
+	}
 }
 
 // Send posts one sample. It returns ErrUnauthorized for a 401.
@@ -42,7 +60,7 @@ func (s *Sender) Send(ctx context.Context, smp *protocol.Sample) error {
 	req.Header.Set("Authorization", "Bearer "+s.token)
 	resp, err := s.client.Do(req)
 	if err != nil {
-		return err
+		return pqError(s.mode, err)
 	}
 	defer resp.Body.Close()
 	io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
@@ -51,6 +69,8 @@ func (s *Sender) Send(ctx context.Context, smp *protocol.Sample) error {
 		return nil
 	case http.StatusUnauthorized:
 		return ErrUnauthorized
+	case http.StatusMovedPermanently, http.StatusFound, http.StatusSeeOther, http.StatusTemporaryRedirect, http.StatusPermanentRedirect:
+		return fmt.Errorf("hub redirected to %q; agents do not follow redirects, so set the hub address to the final one", resp.Header.Get("Location"))
 	default:
 		return fmt.Errorf("hub returned %s", resp.Status)
 	}

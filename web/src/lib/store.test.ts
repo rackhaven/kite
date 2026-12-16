@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { applySample, applyStatus, isStale, shouldRetryConnect, store } from './store'
-import { HttpError } from './api'
+import { applySample, applyStatus, clearAuth, isStale, shouldRetryConnect, store } from './store'
+import { api, HttpError } from './api'
 import { parseHash } from './router'
 
 const sample = { v: 1, machine: 'new', os: 'linux', hostname: 'h', time: '', interval_sec: 5 }
@@ -50,5 +50,39 @@ describe('connect retry', () => {
     expect(shouldRetryConnect(new HttpError(401, 'login required'))).toBe(false)
     expect(shouldRetryConnect(new HttpError(502, 'bad gateway'))).toBe(true)
     expect(shouldRetryConnect(new TypeError('Failed to fetch'))).toBe(true)
+  })
+})
+
+describe('signed out', () => {
+  const signedIn = () => {
+    store.machines['pc'] = { name: 'pc', os: 'linux', online: true, last_seen: 1, interval_sec: 5, latest: { ...sample, machine: 'pc' } }
+    store.connected = true
+    store.lastUpdate = 5
+    store.session = { accounts_exist: true, logged_in: true, user: { name: 'a', role: 'admin' } }
+  }
+
+  it('clearAuth drops everything a signed-in tab held', () => {
+    signedIn()
+    clearAuth()
+    expect(Object.keys(store.machines)).toEqual([])
+    expect(store.connected).toBe(false)
+    expect(store.lastUpdate).toBe(0)
+    expect(store.session).toEqual({ accounts_exist: true, logged_in: false, user: null })
+  })
+
+  it('a "login required" answer from the hub clears the tab', async () => {
+    signedIn()
+    const g = globalThis as any
+    const saved = { window: g.window, fetch: g.fetch }
+    g.window = { location: { hash: '#/m/pc' } }
+    g.fetch = async () => new Response('login required', { status: 401 })
+    try {
+      await expect(api.getMachines()).rejects.toThrow()
+    } finally {
+      g.window = saved.window
+      g.fetch = saved.fetch
+    }
+    expect(Object.keys(store.machines)).toEqual([])
+    expect(store.session?.logged_in).toBe(false)
   })
 })

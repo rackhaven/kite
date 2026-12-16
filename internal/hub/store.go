@@ -4,7 +4,6 @@ package hub
 
 import (
 	"context"
-	"crypto/rand"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -25,6 +24,9 @@ CREATE TABLE IF NOT EXISTS series(id INTEGER PRIMARY KEY, machine_id INTEGER NOT
 CREATE TABLE IF NOT EXISTS raw(series_id INTEGER NOT NULL, ts INTEGER NOT NULL, v REAL NOT NULL, PRIMARY KEY(series_id, ts)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS rollup_1m(series_id INTEGER NOT NULL, ts INTEGER NOT NULL, avg REAL NOT NULL, max REAL NOT NULL, PRIMARY KEY(series_id, ts)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v BLOB NOT NULL);
+CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE, role TEXT NOT NULL CHECK(role IN ('admin','member')), hash BLOB NOT NULL, created INTEGER NOT NULL, last_login INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS sessions(token_hash BLOB PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, created INTEGER NOT NULL, last_used INTEGER NOT NULL, expires INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS sessions_user ON sessions(user_id);
 `
 
 // Store holds machines and their metric history.
@@ -306,20 +308,6 @@ func (s *Store) getMeta(ctx context.Context, k string) ([]byte, bool, error) {
 func (s *Store) setMeta(ctx context.Context, k string, v []byte) error {
 	_, err := s.db.ExecContext(ctx, `INSERT INTO meta(k, v) VALUES(?, ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v`, k, v)
 	return err
-}
-
-// Secret returns the hub's persistent 32-byte secret, creating it once.
-func (s *Store) Secret(ctx context.Context) ([]byte, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if v, ok, err := s.getMeta(ctx, "session_secret"); err != nil || ok {
-		return v, err
-	}
-	v := make([]byte, 32)
-	if _, err := rand.Read(v); err != nil {
-		return nil, err
-	}
-	return v, s.setMeta(ctx, "session_secret", v)
 }
 
 func (s *Store) machineInterval(ctx context.Context, name string) (float64, error) {

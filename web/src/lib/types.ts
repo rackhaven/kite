@@ -130,7 +130,9 @@ export interface SampleFrame {
 export type StatusFrame = { name: string; online: boolean }[]
 
 export interface SessionInfo {
-  password_required: boolean
+  /** False on a hub where no account has been created yet. */
+  accounts_exist: boolean
   logged_in: boolean
+  user: { name: string; role: 'admin' | 'member' } | null
   version?: string
 }

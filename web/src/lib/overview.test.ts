@@ -81,9 +81,9 @@ describe('overview', () => {
   })
 
   it('streamErrorAction', () => {
-    expect(streamErrorAction({ password_required: true, logged_in: false })).toBe('login')
-    expect(streamErrorAction({ password_required: true, logged_in: true })).toBe('retry')
-    expect(streamErrorAction({ password_required: false, logged_in: true })).toBe('retry')
+    expect(streamErrorAction({ accounts_exist: true, logged_in: false, user: null })).toBe('login')
+    expect(streamErrorAction({ accounts_exist: false, logged_in: false, user: null })).toBe('login')
+    expect(streamErrorAction({ accounts_exist: true, logged_in: true, user: { name: 'a', role: 'member' } })).toBe('retry')
   })
 
   it('serviceOrder puts failed first, then odd states, then running', () => {

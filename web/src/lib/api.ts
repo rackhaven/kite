@@ -10,9 +10,17 @@ export class HttpError extends Error {
   }
 }
 
+let onUnauthorized: (() => void) | null = null
+
+/** Called whenever the hub answers "login required" (session ended elsewhere). */
+export function setOnUnauthorized(fn: () => void) {
+  onUnauthorized = fn
+}
+
 async function req(path: string, init: RequestInit = {}, redirectOn401 = true): Promise<Response> {
   const r = await fetch(path, { credentials: 'same-origin', ...init })
   if (r.status === 401 && redirectOn401) {
+    onUnauthorized?.()
     const here = window.location.hash || '#/'
     if (!here.startsWith('#/login')) go(`#/login?next=${encodeURIComponent(here)}`)
   }
@@ -52,8 +60,11 @@ export const api = {
   async deleteMachine(name: string): Promise<void> {
     await req(`api/v1/machines/${enc(name)}`, { method: 'DELETE' })
   },
-  async login(password: string): Promise<void> {
-    await req('api/v1/login', { method: 'POST', body: JSON.stringify({ password }), headers: { 'Content-Type': 'application/json' } }, false)
+  async login(username: string, password: string): Promise<void> {
+    await req('api/v1/login', { method: 'POST', body: JSON.stringify({ username, password }), headers: { 'Content-Type': 'application/json' } }, false)
+  },
+  async changePassword(current: string, next: string): Promise<void> {
+    await req('api/v1/password', { method: 'POST', body: JSON.stringify({ current, new: next }), headers: { 'Content-Type': 'application/json' } }, false)
   },
   async logout(): Promise<void> {
     await req('api/v1/logout', { method: 'POST' }, false)

@@ -281,7 +281,7 @@ func (handler) Execute(_ []string, req <-chan svc.ChangeRequest, status chan<- s
 		defer close(done)
 		cols := agent.Detect(cfg)
 		log.Printf("kite-agent service %q sending to %s every %s (%d collectors)", cfg.Name, cfg.HubURL, cfg.Interval, len(cols))
-		agent.Run(ctx, cfg, cols, agent.NewSender(cfg.HubURL, cfg.Token, 5*time.Second).Send, log.Printf)
+		agent.Run(ctx, cfg, cols, agent.NewSender(cfg.HubURL, cfg.Token, 5*time.Second, cfg.TLS).Send, log.Printf)
 	}()
 	for c := range req {
 		switch c.Cmd {

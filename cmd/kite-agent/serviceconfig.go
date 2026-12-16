@@ -19,6 +19,7 @@ func installArgsToEnv(args []string) (map[string]string, error) {
 	token := fs.String("token", "", "agent token")
 	name := fs.String("name", "", "machine name (default: hostname)")
 	interval := fs.String("interval", "", "sample interval (default 5s)")
+	tlsMode := fs.String("tls", "", "pq (default) or compat")
 	if err := fs.Parse(args); err != nil {
 		return nil, err
 	}
@@ -31,6 +32,9 @@ func installArgsToEnv(args []string) (map[string]string, error) {
 	}
 	if *interval != "" {
 		env["INTERVAL"] = *interval
+	}
+	if *tlsMode != "" {
+		env["KITE_TLS"] = *tlsMode
 	}
 	if _, err := agent.LoadConfig(nil, lookup(env)); err != nil {
 		return nil, err

@@ -35,13 +35,13 @@ func TestLoadConfigFlagBeatsEnv(t *testing.T) {
 
 func TestLoadConfigEnv(t *testing.T) {
 	c, err := LoadConfig(nil, env(map[string]string{
-		"HUB_URL": "http://hub:8420", "AGENT_TOKEN": "tok", "AGENT_NAME": "pc",
+		"HUB_URL": "https://hub:8420", "AGENT_TOKEN": "tok", "AGENT_NAME": "pc",
 		"INTERVAL": "10s", "NET_INCLUDE": "wl*, en*", "DOCKER_HOST": "tcp://x:1",
 	}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.HubURL != "http://hub:8420" || c.Token != "tok" || c.Name != "pc" || c.Interval != 10*time.Second ||
+	if c.HubURL != "https://hub:8420" || c.Token != "tok" || c.Name != "pc" || c.Interval != 10*time.Second ||
 		len(c.NetInclude) != 2 || c.NetInclude[1] != "en*" || c.DockerHost != "tcp://x:1" {
 		t.Fatalf("env not applied: %+v", c)
 	}

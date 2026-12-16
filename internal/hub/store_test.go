@@ -165,9 +165,8 @@ func TestDeleteMachine(t *testing.T) {
 func TestReopenPersists(t *testing.T) {
 	st, path := openTest(t)
 	ingest(t, st, sample("pc", "linux", 10), t0)
-	sec1, err := st.Secret(bg)
-	if err != nil || len(sec1) != 32 {
-		t.Fatalf("secret %v %v", sec1, err)
+	if _, err := st.CreateUser(bg, "alice", RoleAdmin, []byte("h"), t0); err != nil {
+		t.Fatal(err)
 	}
 	st.Close()
 	st2, err := OpenStore(path)
@@ -178,9 +177,8 @@ func TestReopenPersists(t *testing.T) {
 	if got := query(t, st2, ResRaw, t0, t0); len(got) != 1 {
 		t.Fatalf("after reopen: %v", got)
 	}
-	sec2, _ := st2.Secret(bg)
-	if string(sec1) != string(sec2) {
-		t.Fatal("secret changed across reopen")
+	if _, _, err := st2.UserByName(bg, "alice"); err != nil {
+		t.Fatalf("account lost across reopen: %v", err)
 	}
 }
 

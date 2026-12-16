@@ -132,9 +132,6 @@ const onUp = (e: MouseEvent) => {
             <span class="muted small">{{ hint }}</span>
           </div>
         </template>
-        <p v-if="!store.session?.password_required" class="muted small">
-          Anyone who can open this dashboard can see the agent token. Set WEB_PASSWORD on a shared network.
-        </p>
 
         <p v-if="status.state === 'online'" class="ok">
           ✓ {{ status.name }} is online · <a :href="machinePath(status.name)" @click="emit('close')">Open it</a>

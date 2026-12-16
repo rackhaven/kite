@@ -1,8 +1,12 @@
 # Kite hub, plus an optional agent for the hub's own machine.
 #
-#   cp .env.example .env    # then set AGENT_TOKEN (and WEB_PASSWORD if you like)
+#   cp .env.example .env    # then set AGENT_TOKEN
 #   docker compose up -d                   # hub only
 #   docker compose --profile agent up -d   # hub and an agent for this machine
+#   docker compose exec hub /kite-hub user add <name> -admin   # first account
+#
+# For a public domain, run Caddy in front and put the hub on Caddy's network
+# instead of publishing the port: see "Public domain with Caddy" in the README.
 services:
   hub:
     image: ghcr.io/rackhaven/kite-hub:${KITE_VERSION:-latest}

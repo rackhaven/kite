@@ -162,6 +162,8 @@ func TestInstallShRefuses(t *testing.T) {
 		{"systemd not running", map[string]string{"KITE_SYSTEMD_DIR": "/nonexistent/systemd"}, []string{"--hub", "http://hub.local:8420", "--token", "t"}, "systemd is not running"},
 		{"name with a space", nil, []string{"--hub", "http://hub.local:8420", "--token", "t", "--name", "Living Room"}, "invalid name"},
 		{"name starting with a dot", nil, []string{"--hub", "http://hub.local:8420", "--token", "t", "--name", ".x"}, "invalid name"},
+		{"plain http hub", nil, []string{"--hub", "http://hub.local:8420", "--token", "t"}, "https://"},
+		{"bad tls mode", nil, []string{"--hub", "https://hub.local", "--token", "t", "--tls", "bogus"}, "--tls"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -178,5 +180,16 @@ func TestInstallShRefuses(t *testing.T) {
 				t.Fatalf("something was created: %v", entries)
 			}
 		})
+	}
+}
+
+func TestInstallShTLSCompat(t *testing.T) {
+	e := newShEnv(t)
+	out, err := e.run(t, nil, "--hub", e.srv.URL, "--token", "tok", "--tls", "compat")
+	if err != nil {
+		t.Fatalf("%v %s", err, out)
+	}
+	if envf, _ := e.file(t, "etc/kite/agent.env"); !strings.Contains(envf, "KITE_TLS=compat\n") {
+		t.Fatalf("env %q", envf)
 	}
 }

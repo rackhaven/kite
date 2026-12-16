@@ -1,5 +1,5 @@
 import { reactive } from 'vue'
-import { api, HttpError } from './api'
+import { api, HttpError, setOnUnauthorized } from './api'
 import { streamErrorAction } from './overview'
 import { go } from './router'
 import type { MachineInfo, SampleFrame, SessionInfo, StatusFrame } from './types'
@@ -13,6 +13,25 @@ export const store = reactive({
   /** Bumped each time the stream reopens after a drop, so views can refetch what they missed. */
   reconnects: 0,
 })
+
+let stopActive: (() => void) | null = null
+
+/**
+ * Forgets everything a signed-in tab holds: machines, the live stream and
+ * who is signed in. Runs on sign-out and whenever the hub says the session
+ * is gone (removed, password changed elsewhere, expired), so a signed-out
+ * tab cannot keep showing data.
+ */
+export function clearAuth() {
+  stopActive?.()
+  stopActive = null
+  for (const k of Object.keys(store.machines)) delete store.machines[k]
+  store.connected = false
+  store.lastUpdate = 0
+  store.session = store.session ? { ...store.session, logged_in: false, user: null } : null
+}
+
+setOnUnauthorized(clearAuth)
 
 const STALE_MS = 20_000 // status frames arrive every 5 s, so 20 s of silence means a dead connection
 
@@ -116,7 +135,9 @@ export function startStream(): () => void {
         store.session = info
         if (streamErrorAction(info) === 'login') {
           es?.close()
-          go(`#/login?next=${encodeURIComponent(window.location.hash || '#/')}`)
+          clearAuth()
+          const here = window.location.hash || '#/'
+          go(here.startsWith('#/login') ? here : `#/login?next=${encodeURIComponent(here)}`)
           return
         }
       } catch {
@@ -143,11 +164,13 @@ export function startStream(): () => void {
   document.addEventListener('visibilitychange', onVisible)
 
   open()
-  return () => {
+  const stop = () => {
     stopped = true
     clearTimeout(retry)
     clearInterval(watchdog)
     document.removeEventListener('visibilitychange', onVisible)
     es?.close()
   }
+  stopActive = stop
+  return stop
 }

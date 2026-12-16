@@ -36,6 +36,7 @@
         Invoke-WebRequest -UseBasicParsing -Uri "$hub/download/kite-agent-windows-amd64.exe" -OutFile $tmp
         $agentArgs = @('install', '-hub', $hub, '-token', $token)
         if ($env:KITE_NAME) { $agentArgs += @('-name', $env:KITE_NAME) }
+        if ($env:KITE_TLS) { $agentArgs += @('-tls', $env:KITE_TLS) }
         & $tmp @agentArgs
         if ($LASTEXITCODE -ne 0) { throw "kite install: kite-agent.exe install failed (exit code $LASTEXITCODE)" }
     }

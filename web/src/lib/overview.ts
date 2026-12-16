@@ -67,7 +67,7 @@ export function livePointFromFrame(f: SampleFrame): { ts: number; values: Record
 }
 
 export function streamErrorAction(info: SessionInfo): 'login' | 'retry' {
-  return info.password_required && !info.logged_in ? 'login' : 'retry'
+  return info.logged_in ? 'retry' : 'login'
 }
 
 /** Where a service belongs in the list: failed first, then odd, then running. */
