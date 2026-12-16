@@ -45,26 +45,21 @@ func newLoginLimiter(now func() time.Time) *loginLimiter {
 	return &loginLimiter{now: now, ips: map[netip.Addr]*limitEntry{}, users: map[string]*limitEntry{}}
 }
 
-// Allow reports whether a sign-in attempt may be checked now, and if not,
-// how long until it may.
+// Allow reports whether a sign-in attempt may go ahead, and if not, how
+// long until one may. An allowed attempt is counted as a failure straight
+// away, before its password is checked, so a burst of simultaneous attempts
+// cannot all slip past the limits; Success takes it back.
 func (l *loginLimiter) Allow(ip netip.Addr, user string) (bool, time.Duration) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := l.now()
+	user = strings.ToLower(user)
 	if e := l.ips[ip]; e != nil && now.Before(e.blockedUntil) {
 		return false, e.blockedUntil.Sub(now)
 	}
-	if e := l.users[strings.ToLower(user)]; e != nil && e.throttled && now.Before(e.nextAllowed) {
+	if e := l.users[user]; e != nil && e.throttled && now.Before(e.nextAllowed) {
 		return false, e.nextAllowed.Sub(now)
 	}
-	return true, 0
-}
-
-// Fail records a failed attempt.
-func (l *loginLimiter) Fail(ip netip.Addr, user string) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	now := l.now()
 
 	e := entryFor(l.ips, ip, now)
 	e.fails = append(recent(e.fails, now), now)
@@ -72,8 +67,7 @@ func (l *loginLimiter) Fail(ip netip.Addr, user string) {
 		e.blockedUntil = now.Add(ipBlockFor)
 		e.fails = nil
 	}
-
-	u := entryFor(l.users, strings.ToLower(user), now)
+	u := entryFor(l.users, user, now)
 	u.fails = append(recent(u.fails, now), now)
 	if len(u.fails) >= userMaxFailures {
 		u.throttled = true
@@ -81,9 +75,11 @@ func (l *loginLimiter) Fail(ip netip.Addr, user string) {
 	if u.throttled {
 		u.nextAllowed = now.Add(userAttemptEvery)
 	}
+	return true, 0
 }
 
-// Success clears the account's throttle and the address's failures.
+// Success clears the account's throttle and the address's failures,
+// including the attempt Allow counted for this sign-in.
 func (l *loginLimiter) Success(ip netip.Addr, user string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()

@@ -114,7 +114,6 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil || !CheckPassword(hash, body.Password) {
-		s.limiter.Fail(ip, body.Username)
 		log.Printf("sign-in failed for %q from %s", body.Username, ip)
 		httpError(w, http.StatusUnauthorized, loginFailed)
 		return
