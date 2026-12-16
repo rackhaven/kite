@@ -454,6 +454,7 @@ func TestSystemdBusesUsesHostRoot(t *testing.T) {
 }
 
 func TestSystemdBusesEmptyRootUsesRealPaths(t *testing.T) {
+	asEUID(t, 1000) // as root, the private socket would be picked instead
 	buses := systemdBuses("")
 	if len(buses) == 0 || buses[0].Path != systemBusSocket {
 		t.Fatalf("buses = %+v", buses)
@@ -560,5 +561,46 @@ func TestSystemdCollectorQuietWithoutSystemd(t *testing.T) {
 	}
 	if w := c.warning(); w != "" {
 		t.Fatalf("warning = %q, want none", w)
+	}
+}
+
+func asEUID(t *testing.T, uid int) {
+	t.Helper()
+	old := geteuid
+	geteuid = func() int { return uid }
+	t.Cleanup(func() { geteuid = old })
+}
+
+// As root, the system manager is read through systemd's own socket: no bus
+// daemon sits in front of it, so neither bus policy nor AppArmor's bus rules
+// (which block it from Docker on Ubuntu) can refuse the agent.
+func TestSystemdBusesPrefersSystemPrivateSocketAsRoot(t *testing.T) {
+	asEUID(t, 0)
+	root := t.TempDir()
+	mustMkdir(t, filepath.Join(root, "run", "dbus"))
+	mustMkdir(t, filepath.Join(root, "run", "systemd"))
+	socketAt(t, filepath.Join(root, "run", "dbus"), "system_bus_socket")
+	socketAt(t, filepath.Join(root, "run", "systemd"), "private")
+
+	b := systemdBuses(root)[0]
+	want := filepath.Join(root, "run", "systemd", "private")
+	if b.Scope != ScopeSystem || b.Path != want || !b.Private || b.UID != 0 {
+		t.Fatalf("system bus = %+v, want the private socket owned by root", b)
+	}
+}
+
+// Not running as root, the private socket (mode 0700, root only) cannot be
+// opened, so the system bus is used as before.
+func TestSystemdBusesUsesBusWhenNotRoot(t *testing.T) {
+	asEUID(t, 1000)
+	root := t.TempDir()
+	mustMkdir(t, filepath.Join(root, "run", "dbus"))
+	mustMkdir(t, filepath.Join(root, "run", "systemd"))
+	socketAt(t, filepath.Join(root, "run", "dbus"), "system_bus_socket")
+	socketAt(t, filepath.Join(root, "run", "systemd"), "private")
+
+	b := systemdBuses(root)[0]
+	if b.Path != filepath.Join(root, "run", "dbus", "system_bus_socket") || b.Private || b.UID != -1 {
+		t.Fatalf("system bus = %+v, want the system bus", b)
 	}
 }

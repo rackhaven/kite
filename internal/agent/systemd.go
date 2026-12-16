@@ -32,8 +32,9 @@ const (
 	maxServicesTotal = 1024
 	maxServicesBytes = 256 << 10
 
-	systemBusSocket = "/run/dbus/system_bus_socket"
-	userRunDir      = "/run/user"
+	systemBusSocket     = "/run/dbus/system_bus_socket"
+	systemPrivateSocket = "/run/systemd/private"
+	userRunDir          = "/run/user"
 )
 
 // systemdLister is the part of SystemdHelper the collector needs.
@@ -85,9 +86,7 @@ func NewSystemd(hostRoot string) Collector {
 // systemdBuses lists the managers to read: the system bus, then one manager per
 // logged-in user (/run/user/<uid>).
 func systemdBuses(hostRoot string) []systemdBus {
-	// The system bus socket is world-writable and its daemon allows any uid, so
-	// there is no owner to check.
-	out := []systemdBus{{Scope: ScopeSystem, Path: filepath.Join(hostRoot, systemBusSocket), UID: -1}}
+	out := []systemdBus{systemManagerBus(hostRoot)}
 	dirs, _ := filepath.Glob(filepath.Join(hostRoot, userRunDir, "*"))
 	for _, dir := range dirs {
 		uid, err := strconv.Atoi(filepath.Base(dir))
@@ -99,6 +98,21 @@ func systemdBuses(hostRoot string) []systemdBus {
 		}
 	}
 	return out
+}
+
+// systemManagerBus picks how to reach the system manager. Running as root,
+// systemd's own socket is used: no bus daemon sits in front of it, so
+// neither bus policy nor AppArmor's bus rules (which refuse the agent inside
+// Docker on Ubuntu) can turn it away. The socket is root-only (mode 0700), so
+// anyone else uses the system bus, which is world-writable and admits any
+// uid, so there is no owner to check there.
+func systemManagerBus(hostRoot string) systemdBus {
+	if geteuid() == 0 {
+		if p := filepath.Join(hostRoot, systemPrivateSocket); isSocket(p) {
+			return systemdBus{Scope: ScopeSystem, Path: p, UID: 0, Private: true}
+		}
+	}
+	return systemdBus{Scope: ScopeSystem, Path: filepath.Join(hostRoot, systemBusSocket), UID: -1}
 }
 
 // userSystemdBus picks how to reach one user's manager. systemd's own socket is
@@ -294,3 +308,6 @@ func (c *systemdCollector) Collect(_ context.Context, s *protocol.Sample) error 
 	}
 	return nil
 }
+
+// geteuid is os.Geteuid, replaceable in tests.
+var geteuid = os.Geteuid
