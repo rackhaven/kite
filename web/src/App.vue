@@ -8,7 +8,7 @@ import { api } from './lib/api'
 import { nowSec } from './lib/clock'
 import { formatAgo } from './lib/format'
 import { useRoute } from './lib/router'
-import { loadMachines, shouldRetryConnect, startStream, store } from './lib/store'
+import { clearAuth, loadMachines, shouldRetryConnect, startStream, store } from './lib/store'
 
 type Theme = 'dark' | 'light'
 
@@ -65,8 +65,8 @@ async function logout() {
   await api.logout()
   stopStream?.()
   stopStream = null
-  store.machines = {}
-  store.session = await api.session().catch(() => null)
+  clearAuth()
+  changingPassword.value = false
   window.location.hash = '/login'
 }
 
@@ -79,7 +79,7 @@ const counts = computed(() => {
 <template>
   <header class="top">
     <a href="#/" class="brand">Kite</a>
-    <span v-if="route.name !== 'login'" class="conn" :class="{ live: store.connected }">
+    <span v-if="route.name !== 'login' && store.session?.logged_in" class="conn" :class="{ live: store.connected }">
       {{ store.connected ? 'live' : 'reconnecting' }}
     </span>
     <span v-if="store.session?.user && route.name !== 'login'" class="who">
@@ -94,16 +94,17 @@ const counts = computed(() => {
 
   <main class="main">
     <LoginView v-if="route.name === 'login'" :next="route.next" @logged-in="connect" />
+    <template v-else-if="!store.session?.logged_in" />
     <OverviewTable v-else-if="route.name === 'overview'" />
     <MachineDetail v-else :key="route.machine" :name="route.machine" :range="route.range" />
   </main>
 
-  <footer v-if="route.name !== 'login'" class="foot muted">
+  <footer v-if="route.name !== 'login' && store.session?.logged_in" class="foot muted">
     <span>{{ counts.total }} machines · {{ counts.online }} online</span>
     <span v-if="store.lastUpdate"> · updated {{ formatAgo(nowSec - store.lastUpdate) }}</span>
     <span v-if="store.session?.version"> · hub {{ store.session.version }}</span>
   </footer>
-  <ChangePassword v-if="changingPassword" @close="changingPassword = false" />
+  <ChangePassword v-if="changingPassword && store.session?.logged_in" @close="changingPassword = false" />
 </template>
 
 <style scoped>

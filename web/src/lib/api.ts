@@ -10,9 +10,17 @@ export class HttpError extends Error {
   }
 }
 
+let onUnauthorized: (() => void) | null = null
+
+/** Called whenever the hub answers "login required" (session ended elsewhere). */
+export function setOnUnauthorized(fn: () => void) {
+  onUnauthorized = fn
+}
+
 async function req(path: string, init: RequestInit = {}, redirectOn401 = true): Promise<Response> {
   const r = await fetch(path, { credentials: 'same-origin', ...init })
   if (r.status === 401 && redirectOn401) {
+    onUnauthorized?.()
     const here = window.location.hash || '#/'
     if (!here.startsWith('#/login')) go(`#/login?next=${encodeURIComponent(here)}`)
   }
