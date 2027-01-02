@@ -25,7 +25,10 @@ describe('format', () => {
   })
   it('formatUptime', () => {
     expect(formatUptime(1036800)).toBe('12 d')
+    expect(formatUptime(153980)).toBe('1 d 18 h 46 m')
+    expect(formatUptime(90000)).toBe('1 d 1 h')
     expect(formatUptime(5400)).toBe('1 h 30 m')
+    expect(formatUptime(180)).toBe('3 m')
     expect(formatUptime(undefined)).toBe('')
   })
   it('platformLabel', () => {

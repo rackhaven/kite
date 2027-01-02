@@ -38,9 +38,16 @@ export function formatAgo(sec: number): string {
 
 export function formatUptime(sec?: number): string {
   if (sec === undefined) return ''
-  if (sec >= 86400) return `${Math.floor(sec / 86400)} d`
-  const h = Math.floor(sec / 3600)
-  const m = Math.floor((sec % 3600) / 60)
+  const total = Math.max(0, Math.floor(sec))
+  const d = Math.floor(total / 86400)
+  const h = Math.floor((total % 86400) / 3600)
+  const m = Math.floor((total % 3600) / 60)
+  if (d > 0) {
+    const parts = [`${d} d`]
+    if (h > 0) parts.push(`${h} h`)
+    if (m > 0) parts.push(`${m} m`)
+    return parts.join(' ')
+  }
   return h > 0 ? `${h} h ${m} m` : `${m} m`
 }
 
